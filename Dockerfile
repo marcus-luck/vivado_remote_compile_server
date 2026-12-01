@@ -81,9 +81,12 @@ RUN chmod 0440 /etc/sudoers.d/buildserver && visudo -cf /etc/sudoers.d/buildserv
 # setgid keeps everything in group build.
 RUN mkdir /work && chown app:build /work && chmod 2770 /work
 
+# Builds inherit LD_PRELOAD. Without it Vivado aborts after route_design, with
+# an invalid realloc() in libudev when WebTalk reads the host ID.
 ENV BUILDSERVER_DATA_DIR=/data \
     BUILDSERVER_WORK_DIR=/work \
-    BUILDSERVER_BUILD_USER=builder
+    BUILDSERVER_BUILD_USER=builder \
+    LD_PRELOAD=/lib/x86_64-linux-gnu/libudev.so.1
 
 USER app
 CMD ["python", "-m", "buildserver.worker"]
