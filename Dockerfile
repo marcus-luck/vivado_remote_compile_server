@@ -70,6 +70,7 @@ RUN apt-get update \
         git sudo procps \
         libtinfo5 libncurses5 libx11-6 libxext6 libxrender1 libxtst6 \
         libxi6 libfreetype6 libfontconfig1 libgomp1 \
+        libpixman-1-0 libunwind8 libelf1 \
     && rm -rf /var/lib/apt/lists/*
 
 # app may run commands as builder, and nothing else.
