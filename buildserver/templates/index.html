@@ -20,7 +20,7 @@
 
     <section>
       <h2>Builds</h2>
-      <div id="builds" hx-get="ui/builds" hx-trigger="every 3s, refresh from:body">
+      <div id="builds" hx-get="ui/builds" hx-trigger="every 3s [!typingComment()], refresh from:body">
         {% include "_builds.html" %}
       </div>
     </section>
