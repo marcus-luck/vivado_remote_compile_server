@@ -6,8 +6,9 @@ Run with:
 
 /api/... is the JSON API. / and /ui/... serve the front end: / is the full
 page, and the /ui/... routes return the HTML fragments htmx swaps into it.
-Sign-in, API tokens and user management live in buildserver.auth; every route
-here except / and /healthz requires a signed-in user or an API token.
+Sign-in, API tokens and user management live in buildserver.auth, comments
+on builds in buildserver.comments. Every route here except / and /healthz
+requires a signed-in user or an API token.
 """
 
 import datetime
@@ -27,6 +28,7 @@ import pydantic
 from starlette.middleware import sessions
 
 from buildserver import auth
+from buildserver import comments
 from buildserver import config
 from buildserver import crypto
 from buildserver import db
@@ -542,6 +544,7 @@ def create_app(
     app.include_router(
         repos.create_router(database, store, auth_settings, templates, present)
     )
+    app.include_router(comments.create_router(database, templates, get_or_404))
     app.mount(
         "/static",
         staticfiles.StaticFiles(directory=_PACKAGE_DIR / "static"),

@@ -1,0 +1,44 @@
+{# Swapped into the build's <tr id="comments-..."> in _builds.html. #}
+{% set target = '#comments-' ~ build.id %}
+<td colspan="7">
+  <div class="comments">
+    <h3>
+      Comments: {{ build.name }}
+      <button type="button" class="plain" hx-on:click="this.closest('tr').replaceChildren()">Close</button>
+    </h3>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+    {% for c in comments %}
+    <div class="comment">
+      <div class="muted small">
+        {{ c.author }} ·
+        <time datetime="{{ c.created_at }}">{{ c.created_at[:19] | replace('T', ' ') }} UTC</time>
+        {% if c.edited_at %}· <span title="{{ c.edited_at }}">edited</span>{% endif %}
+      </div>
+      {% if c.can_edit and c.id == editing %}
+      <form hx-post="ui/builds/{{ build.id }}/comments/{{ c.id }}/edit" hx-target="{{ target }}">
+        <textarea name="body" rows="3" maxlength="{{ max_chars }}" required>{{ edit_draft if edit_draft is defined else c.body }}</textarea>
+        <button type="submit">Save</button>
+        <button type="button" class="plain" hx-get="ui/builds/{{ build.id }}/comments" hx-target="{{ target }}">Cancel</button>
+      </form>
+      {% else %}
+      <div class="comment-body">{{ c.body }}</div>
+      <div class="comment-actions">
+        {% if c.can_edit %}
+        <button type="button" class="plain" hx-get="ui/builds/{{ build.id }}/comments?edit={{ c.id }}" hx-target="{{ target }}">Edit</button>
+        {% endif %}
+        {% if c.can_delete %}
+        <button type="button" class="plain" hx-post="ui/builds/{{ build.id }}/comments/{{ c.id }}/delete" hx-target="{{ target }}"
+                hx-confirm="Delete this comment?">Delete</button>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+    {% else %}
+    <p class="muted">No comments yet.</p>
+    {% endfor %}
+    <form hx-post="ui/builds/{{ build.id }}/comments" hx-target="{{ target }}">
+      <textarea name="body" rows="3" maxlength="{{ max_chars }}" required placeholder="Add a comment">{{ draft or '' }}</textarea>
+      <button type="submit">Add comment</button>
+    </form>
+  </div>
+</td>

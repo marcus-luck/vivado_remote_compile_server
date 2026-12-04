@@ -456,10 +456,21 @@ answer 404, as if it did not exist. This holds for uploaded packages and for
 builds from a repository: a build an admin queues from your repository is the
 admin's.
 
+## Comments
+
+*Comments* in the build table opens a row under the build with its comments,
+and a 💬 with the count marks a build that has any. Whoever sees a build
+(its creator and admins) can comment on it, in the table or through the API.
+Only the author edits a comment. The author or an admin deletes it. A comment
+is plain text of up to 2000 characters, recorded with its author's email (or
+service account name). Comments stay as long as the build does, after its
+files expire and after the author's account is deleted, and go when the build
+is deleted.
+
 ## Deleting builds and retention
 
-*Delete* in the build table (or `DELETE /api/builds/{id}`) removes a build and
-all its files. A running build has to be cancelled first. If a file cannot be deleted (a
+*Delete* in the build table (or `DELETE /api/builds/{id}`) removes a build,
+its comments and all its files. A running build has to be cancelled first. If a file cannot be deleted (a
 download holds it open, say), the worker's hourly pass removes the
 leftover directory later.
 
@@ -564,7 +575,11 @@ POST /api/users/{id}/tokens    {"name": "gitlab runner", "expires_in_days": 365}
 | `GET` | `/api/builds/{id}/log?tail=65536` | Build log as text (`tail=0` for all of it) |
 | `GET` | `/api/builds/{id}/artifacts` | Artifact zip |
 | `POST` | `/api/builds/{id}/cancel` | Cancel a queued or running build |
-| `DELETE` | `/api/builds/{id}` | Delete a build and its files; 409 while running |
+| `DELETE` | `/api/builds/{id}` | Delete a build, its comments and files. 409 while running |
+| `GET` | `/api/builds/{id}/comments` | Comments on a build, oldest first |
+| `POST` | `/api/builds/{id}/comments` | Add a comment. JSON: `{"body": "..."}` |
+| `PATCH` | `/api/builds/{id}/comments/{comment_id}` | Edit your comment. JSON: `{"body": "..."}`. 403 for someone else's |
+| `DELETE` | `/api/builds/{id}/comments/{comment_id}` | Delete your comment (any comment, for an admin). 403 otherwise |
 
 Every `/api/builds/{id}...` route answers 404 unless you queued the build or
 are an admin. Status is one of `queued`, `running`, `succeeded`, `failed`,
@@ -573,7 +588,10 @@ build records the email (or service account name) of the user who queued it in
 `created_by`. A build from a repository has an empty `package_filename` and
 sets `repo_full_name`, `ref`, `ref_type` (`branch` or `tag`) and, once cloned,
 `commit_sha`. `files_expired_at` is set once retention has deleted the
-package and artifacts.
+package and artifacts. `comment_count` is the number of comments on it.
+A comment has `id`, `build_id`, `author`, `body`, `created_at` and
+`edited_at` (null until edited). An empty body, or one over 2000 characters,
+answers 422.
 
 ### Repositories
 

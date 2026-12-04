@@ -16,6 +16,23 @@
     }
   });
 
+  // Moving the preserved comments row on a table refresh would take the
+  // focus from its text box, so the refresh waits (see index.html).
+  window.typingComment = function () {
+    var el = document.activeElement;
+    return Boolean(el && el.closest('.comments-row textarea'));
+  };
+
+  // The Comments button closes the row when it is open.
+  document.body.addEventListener('htmx:beforeRequest', function (e) {
+    var id = e.detail.elt.getAttribute('data-comments-for');
+    var row = id && document.getElementById('comments-' + id);
+    if (row && row.childElementCount) {
+      row.replaceChildren();
+      e.preventDefault();
+    }
+  });
+
   // Show server (UTC) timestamps in the browser's local time.
   htmx.onLoad(function (root) {
     root.querySelectorAll('time[datetime]').forEach(function (el) {

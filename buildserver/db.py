@@ -7,7 +7,8 @@ API tokens. The email column is the account identifier: a Google email for a
 person, a name without "@" for a service account. The api_tokens table holds
 hashes of the API tokens. The github_links table holds the GitHub account a
 user linked, with its OAuth token, and the repos table the GitHub repositories
-users connected to build from.
+users connected to build from. The comments table holds users' comments on
+builds. They go with the build row, not with its files or the user.
 """
 
 from collections.abc import Iterator
@@ -31,6 +32,8 @@ GitHubLink = dict[str, Any]
 # A row of the repos table, keyed by column name, with branches and tags
 # decoded into lists.
 Repo = dict[str, Any]
+# A row of the comments table, keyed by column name.
+Comment = dict[str, Any]
 
 QUEUED = "queued"
 RUNNING = "running"
@@ -107,7 +110,22 @@ CREATE TABLE IF NOT EXISTS repos (
     created_at TEXT NOT NULL,
     UNIQUE (user_id, full_name)
 );
+CREATE TABLE IF NOT EXISTS comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    build_id TEXT NOT NULL,
+    author TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    edited_at TEXT
+);
+CREATE INDEX IF NOT EXISTS comments_build ON comments (build_id, id);
 """
+
+# Selects build rows with the number of comments on each.
+_SELECT_BUILDS = (
+    "SELECT builds.*, (SELECT COUNT(*) FROM comments"
+    " WHERE comments.build_id = builds.id) AS comment_count FROM builds"
+)
 
 # Columns added to the builds table after it was first created.
 _BUILD_COLUMNS = {
@@ -250,7 +268,8 @@ class Database:
                 "INSERT INTO builds"
                 " (id, name, status, package_filename, created_at, created_by,"
                 " repo_full_name, ref, ref_type, source_user_id)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " RETURNING *, 0 AS comment_count",
                 (
                     build_id,
                     name,
@@ -286,11 +305,12 @@ class Database:
             build_id: Id of the build.
 
         Returns:
-            The build record, or None if there is no such build.
+            The build record with its comment_count, or None if there is no
+            such build.
         """
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM builds WHERE id = ?", (build_id,)
+                f"{_SELECT_BUILDS} WHERE id = ?", (build_id,)
             ).fetchone()
         return dict(row) if row else None
 
@@ -305,14 +325,14 @@ class Database:
                 service account name). None lists everybody's.
 
         Returns:
-            The build records, newest first.
+            The build records with their comment_count, newest first.
         """
         where, params = "", ()
         if created_by is not None:
             where, params = " WHERE created_by = ?", (created_by,)
         with self._connect() as conn:
             rows = conn.execute(
-                f"SELECT * FROM builds{where}"
+                f"{_SELECT_BUILDS}{where}"
                 " ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (*params, limit),
             ).fetchall()
@@ -395,7 +415,7 @@ class Database:
         return bool(row and row["cancel_requested"])
 
     def delete_build(self, build_id: str) -> bool:
-        """Removes a build record, unless the build is running.
+        """Removes a build record and its comments, unless it is running.
 
         The status check happens in the same statement as the delete, so a
         queued build cannot be claimed by the worker in between.
@@ -412,7 +432,10 @@ class Database:
                 "DELETE FROM builds WHERE id = ? AND status != ?",
                 (build_id, RUNNING),
             )
-        return cursor.rowcount > 0
+            if cursor.rowcount == 0:
+                return False
+            conn.execute("DELETE FROM comments WHERE build_id = ?", (build_id,))
+        return True
 
     def list_expirable(self, cutoff: str) -> list[Build]:
         """Lists finished builds whose files are due to be deleted.
@@ -998,6 +1021,94 @@ class Database:
             )
             conn.execute("DELETE FROM repos WHERE id = ?", (repo_id,))
         return True
+
+    def add_comment(
+        self, build_id: str, author: str, body: str
+    ) -> Comment | None:
+        """Adds a comment to a build.
+
+        The existence check happens in the same statement as the insert, so
+        a comment cannot outlive a build deleted in between.
+
+        Args:
+            build_id: Id of the build.
+            author: Email or service account name of the user commenting.
+            body: Text of the comment.
+
+        Returns:
+            The new comment, or None if there is no such build.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                "INSERT INTO comments (build_id, author, body, created_at)"
+                " SELECT id, ?, ?, ? FROM builds WHERE id = ? RETURNING *",
+                (author, body, now(), build_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_comments(self, build_id: str) -> list[Comment]:
+        """Lists the comments on a build.
+
+        Args:
+            build_id: Id of the build.
+
+        Returns:
+            The comments, oldest first.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM comments WHERE build_id = ? ORDER BY id",
+                (build_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_comment(self, comment_id: int) -> Comment | None:
+        """Looks up a comment.
+
+        Args:
+            comment_id: Id of the comment.
+
+        Returns:
+            The comment, or None if there is no such comment.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM comments WHERE id = ?", (comment_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_comment(self, comment_id: int, body: str) -> Comment | None:
+        """Replaces the text of a comment and records when it was edited.
+
+        Args:
+            comment_id: Id of the comment.
+            body: New text of the comment.
+
+        Returns:
+            The updated comment, or None if there is no such comment.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                "UPDATE comments SET body = ?, edited_at = ? WHERE id = ?"
+                " RETURNING *",
+                (body, now(), comment_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def delete_comment(self, comment_id: int) -> bool:
+        """Removes a comment.
+
+        Args:
+            comment_id: Id of the comment.
+
+        Returns:
+            True if the comment existed.
+        """
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM comments WHERE id = ?", (comment_id,)
+            )
+        return cursor.rowcount > 0
 
 
 def _cancel_queued(

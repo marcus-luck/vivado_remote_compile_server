@@ -14,7 +14,11 @@
   <tbody>
     {% for b in builds %}
     <tr>
-      <td>{{ b.name }}<div class="muted small">{{ b.id }}</div></td>
+      <td>
+        {{ b.name }}
+        {% if b.comment_count %}<span class="comment-count" title="{{ b.comment_count }} comment{{ 's' if b.comment_count != 1 }}">💬 {{ b.comment_count }}</span>{% endif %}
+        <div class="muted small">{{ b.id }}</div>
+      </td>
       <td>
         <span class="status {{ b.status }}">{{ 'cancelling' if b.cancel_requested and b.status == 'running' else b.status }}</span>
         {% if b.error %}<div class="error small">{{ b.error }}</div>{% endif %}
@@ -33,6 +37,9 @@
       </td>
       <td>{{ b.created_by or '' }}</td>
       <td class="actions">
+        {# app.js makes this button close the row when it is open. #}
+        <button type="button" hx-get="ui/builds/{{ b.id }}/comments" hx-target="#comments-{{ b.id }}"
+                data-comments-for="{{ b.id }}">Comments</button>
         {% if b.started_at %}
         <button type="button" hx-get="ui/builds/{{ b.id }}/log" hx-target="#log">Log</button>
         {% endif %}
@@ -49,6 +56,8 @@
         {% endif %}
       </td>
     </tr>
+    {# Filled by the Comments button. hx-preserve keeps it open through the table's refreshes. #}
+    <tr id="comments-{{ b.id }}" class="comments-row" hx-preserve></tr>
     {% endfor %}
   </tbody>
 </table>
